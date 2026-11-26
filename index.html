@@ -1,0 +1,1826 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مخطط المبنى التفاعلي - إدارة الفندق</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Font Cairo -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'hotel-management-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {
+            apiKey: "demo-api-key",
+            authDomain: "demo-app.firebaseapp.com",
+            projectId: "demo-app",
+            storageBucket: "demo-app.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:demo"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        window.db = db;
+        window.auth = auth;
+        window.appId = appId;
+        window.firebaseDoc = doc;
+        window.firebaseSetDoc = setDoc;
+        window.firebaseOnSnapshot = onSnapshot;
+        window.firebaseCollection = collection;
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            signInWithCustomToken(auth, __initial_auth_token).catch(() => signInAnonymously(auth));
+        } else {
+            signInAnonymously(auth);
+        }
+
+        onAuthStateChanged(auth, (user) => {
+            if (user && window.initCloudSync) {
+                window.initCloudSync();
+            }
+        });
+    </script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        darkBg: '#090d16',
+                        cardBg: '#0f172a',
+                        modalBg: '#0f172a',
+                        borderMuted: '#1e293b',
+                        paidGreen: '#10b981',
+                        unpaidRed: '#f43f5e',
+                        vacantGray: '#475569'
+                    },
+                    fontFamily: {
+                        cairo: ['Cairo', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #030712;
+            color: #f9fafb;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #030712;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #1f2937;
+            border-radius: 3px;
+        }
+
+        .box-paid {
+            background-color: #0b130b;
+            border: 1.5px solid #10b981;
+        }
+        .box-paid:hover {
+            border-color: #34d399;
+        }
+
+        .box-unpaid {
+            background-color: #1a0a0d;
+            border: 1.5px solid #f43f5e;
+        }
+        .box-unpaid:hover {
+            border-color: #fb7185;
+        }
+
+        .box-vacant {
+            background-color: #111827;
+            border: 1px solid #374151;
+        }
+        .box-vacant:hover {
+            border-color: #6b7280;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gray-950 text-gray-100 flex flex-col justify-between custom-scrollbar">
+
+    <!-- Header Navigation -->
+    <header class="border-b border-gray-800 bg-gray-900 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3 space-x-reverse">
+                <div class="w-10 h-10 rounded-xl bg-cyan-500 flex items-center justify-center text-gray-950 font-bold text-xl">
+                    <i class="fa-solid fa-hotel"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-bold text-white tracking-wide">نظام إدارة حجز الشقق</h1>
+                    <p class="text-[11px] text-gray-400">متابعة الحجوزات والأسعار والتفاصيل</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-2">
+                <button id="openAdminAuthBtn" class="flex items-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-gray-950 font-bold px-3.5 py-2 rounded-xl transition-all text-xs">
+                    <i class="fa-solid fa-user-shield"></i>
+                    <span id="adminBtnText">صفحة الإدارة</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Admin Login Modal -->
+    <div id="adminAuthModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-sm overflow-hidden p-5 text-center">
+            <div class="w-10 h-10 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center justify-center text-lg mx-auto mb-2">
+                <i class="fa-solid fa-lock"></i>
+            </div>
+            <h3 class="text-sm font-bold text-white mb-1">تسجيل دخول الإدارة</h3>
+            <p class="text-xs text-gray-400 mb-4">أدخل كلمة المرور للوصول لوظائف الإدارة</p>
+            
+            <form id="adminLoginForm" class="space-y-3">
+                <div class="relative">
+                    <input type="password" id="adminPasswordInput" placeholder="أدخل كلمة المرور..." required 
+                        class="w-full bg-gray-950 border border-gray-800 rounded-xl pr-4 pl-10 py-2 text-xs text-white text-center focus:outline-none focus:border-cyan-500">
+                    <button type="button" id="togglePasswordVisibilityBtn" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-cyan-400 text-xs p-1">
+                        <i class="fa-solid fa-eye" id="passwordEyeIcon"></i>
+                    </button>
+                </div>
+                <p id="adminAuthError" class="text-[11px] text-rose-500 hidden font-bold">كلمة المرور غير صحيحة!</p>
+                <div class="flex items-center gap-2 pt-2">
+                    <button type="button" id="closeAdminAuthBtn" class="w-1/2 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs font-bold hover:bg-gray-700">إلغاء</button>
+                    <button type="submit" class="w-1/2 py-2 rounded-xl bg-cyan-500 text-gray-950 text-xs font-bold hover:bg-cyan-400">دخول</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Admin Panel Modal -->
+    <div id="adminPanelModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md overflow-hidden p-5">
+            <div class="flex items-center justify-between border-b border-gray-800 pb-3 mb-3">
+                <h3 class="text-sm font-bold text-cyan-400 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders"></i>
+                    <span>لوحة تحكم الإدارة</span>
+                </h3>
+                <button id="closeAdminPanelBtn" class="w-7 h-7 rounded-lg bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            
+            <p class="text-xs text-gray-400 mb-3">اختر الخيار المطلوب لتنفيذه:</p>
+
+            <div class="space-y-2 max-h-[60vh] overflow-y-auto custom-scrollbar pr-1">
+                <button id="adminDrawerPricesBtn" class="w-full flex items-center justify-between bg-gray-950 hover:bg-gray-800 border border-gray-800 p-2.5 rounded-xl text-gray-200 font-bold text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-tags text-cyan-400"></i>
+                        <span>تعديل الأسعار الأساسية حسب الغرف</span>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[10px] text-gray-500"></i>
+                </button>
+
+                <button id="adminAddApartmentBtn" class="w-full flex items-center justify-between bg-gray-950 hover:bg-gray-800 border border-gray-800 p-2.5 rounded-xl text-gray-200 font-bold text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-sliders text-cyan-400"></i>
+                        <span>إضافة أو تعديل شقة (عميق)</span>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[10px] text-gray-500"></i>
+                </button>
+
+                <button id="adminManageFloorsBtn" class="w-full flex items-center justify-between bg-gray-950 hover:bg-gray-800 border border-gray-800 p-2.5 rounded-xl text-gray-200 font-bold text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-layer-group text-cyan-400"></i>
+                        <span>إدارة الأدوار (إضافة / حذف دور)</span>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[10px] text-gray-500"></i>
+                </button>
+
+                <button id="adminReportsBtn" class="w-full flex items-center justify-between bg-gray-950 hover:bg-gray-800 border border-gray-800 p-2.5 rounded-xl text-gray-200 font-bold text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-chart-pie text-cyan-400"></i>
+                        <span>تقرير وإحصائيات الحجوزات</span>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[10px] text-gray-500"></i>
+                </button>
+
+                <button id="adminChangePassBtn" class="w-full flex items-center justify-between bg-gray-950 hover:bg-gray-800 border border-gray-800 p-2.5 rounded-xl text-gray-200 font-bold text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-key text-cyan-400"></i>
+                        <span>تغيير كلمة مرور الإدارة</span>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[10px] text-gray-500"></i>
+                </button>
+
+                <button id="adminResetAllBtn" class="w-full flex items-center justify-between bg-gray-950 hover:bg-gray-800 border border-gray-800 p-2.5 rounded-xl text-gray-300 font-bold text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-broom text-gray-400"></i>
+                        <span>تفريغ جميع الشقق (موسم جديد)</span>
+                    </div>
+                    <i class="fa-solid fa-chevron-left text-[10px] text-gray-500"></i>
+                </button>
+            </div>
+
+            <div class="pt-3 mt-3 border-t border-gray-800 flex justify-between items-center">
+                <button id="adminLogoutBtn" class="text-xs font-bold text-gray-400 hover:text-white flex items-center gap-1">
+                    <i class="fa-solid fa-right-from-bracket"></i>
+                    <span>تسجيل الخروج</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Base Prices Modal -->
+    <div id="pricesDrawerModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex items-center justify-between border-b border-gray-800 pb-3 mb-3">
+                <h3 class="text-sm font-bold text-cyan-400">تعديل الأسعار الأساسية حسب الغرف</h3>
+                <button id="closePricesDrawerBtn" class="w-7 h-7 rounded-lg bg-gray-800 text-gray-400 hover:text-white text-xs">✕</button>
+            </div>
+            <form id="pricesForm" class="space-y-3">
+                <div>
+                    <label class="block text-xs text-gray-300 mb-1">شقة غرفة واحدة (ر.س)</label>
+                    <input type="number" id="priceRoom1" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-300 mb-1">شقة غرفتين (ر.س)</label>
+                    <input type="number" id="priceRoom2" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-300 mb-1">شقة 3 غرف (ر.س)</label>
+                    <input type="number" id="priceRoom3" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-300 mb-1">شقة 4 غرف (ر.س)</label>
+                    <input type="number" id="priceRoom4" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-gray-800">
+                    <button type="button" id="cancelPricesBtn" class="px-3 py-1.5 rounded-xl bg-gray-800 text-xs font-bold text-gray-300">إلغاء</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-xl bg-cyan-500 text-xs font-bold text-gray-950">حفظ الأسعار</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Deep Manage Single Apartment Modal -->
+    <div id="manageSingleAptModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex items-center justify-between border-b border-gray-800 pb-3 mb-3">
+                <h3 class="text-sm font-bold text-cyan-400">إدارة وتعديل الشقق</h3>
+                <button id="closeManageAptBtn" class="w-7 h-7 rounded-lg bg-gray-800 text-gray-400 hover:text-white text-xs">✕</button>
+            </div>
+            <div class="flex bg-gray-950 p-1 rounded-xl mb-3 border border-gray-800">
+                <button type="button" id="tabModeAddNew" class="w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950">إضافة شقة جديدة</button>
+                <button type="button" id="tabModeEditExist" class="w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400">تعديل شقة قائمة</button>
+            </div>
+            <form id="manageSingleAptForm" class="space-y-3">
+                <div id="selectExistingAptContainer" class="hidden">
+                    <label class="block text-xs text-gray-300 mb-1">اختر الشقة المراد تعديلها</label>
+                    <select id="manageSelectAptId" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"></select>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs text-gray-300 mb-1">رقم الشقة</label>
+                        <input type="text" id="manageAptNumber" required class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-300 mb-1">الدور</label>
+                        <select id="manageAptFloor" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"></select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-xs text-gray-300 mb-1">الغرف</label>
+                        <input type="number" id="manageAptRooms" min="1" max="10" value="2" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-300 mb-1">الأسرة</label>
+                        <input type="number" id="manageAptBeds" min="1" max="10" value="3" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-300 mb-1">سعر الليلة</label>
+                        <input type="number" id="manageAptPrice" required class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-300 mb-1">حالة النظافة والصيانة</label>
+                    <select id="manageAptCleanStatus" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white">
+                        <option value="clean">نظيفة ومجهزة ✨</option>
+                        <option value="cleaning">قيد التنظيف 🧹</option>
+                        <option value="maintenance">تحت الصيانة 🛠️</option>
+                    </select>
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-gray-800">
+                    <button type="button" id="cancelManageAptBtn" class="px-3 py-1.5 rounded-xl bg-gray-800 text-xs font-bold text-gray-300">إلغاء</button>
+                    <button type="submit" id="submitManageAptBtn" class="px-4 py-1.5 rounded-xl bg-cyan-500 text-xs font-bold text-gray-950">إضافة الشقة</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Change Password Modal -->
+    <div id="changePassModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-sm p-5 text-center">
+            <h3 class="text-sm font-bold text-cyan-400 mb-3">تغيير كلمة مرور الإدارة</h3>
+            <form id="changePassForm" class="space-y-3">
+                <div class="relative">
+                    <input type="password" id="newAdminPasswordInput" placeholder="أدخل كلمة المرور الجديدة..." required class="w-full bg-gray-950 border border-gray-800 rounded-xl pr-4 pl-10 py-2 text-xs text-white text-center">
+                    <button type="button" id="toggleNewPassVisibilityBtn" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs p-1">
+                        <i class="fa-solid fa-eye" id="newPassEyeIcon"></i>
+                    </button>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" id="closeChangePassBtn" class="w-1/2 py-2 rounded-xl bg-gray-800 text-xs font-bold text-gray-300">إلغاء</button>
+                    <button type="submit" class="w-1/2 py-2 rounded-xl bg-cyan-500 text-xs font-bold text-gray-950">حفظ الكلمة</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Reports Modal -->
+    <div id="reportsModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md p-5">
+            <div class="flex items-center justify-between border-b border-gray-800 pb-3 mb-3">
+                <h3 class="text-sm font-bold text-cyan-400">تقرير وإحصائيات الحجوزات</h3>
+                <button id="closeReportsBtn" class="w-7 h-7 rounded-lg bg-gray-800 text-gray-400 hover:text-white text-xs">✕</button>
+            </div>
+            <div class="space-y-2 text-xs">
+                <div class="flex justify-between p-2 bg-gray-950 rounded-xl border border-gray-800"><span class="text-gray-400">إجمالي الشقق:</span><span id="repTotalApts" class="font-bold text-white">0</span></div>
+                <div class="flex justify-between p-2 bg-gray-950 rounded-xl border border-gray-800"><span class="text-gray-400">حجوزات مؤكدة (مدفوعة):</span><span id="repPaidCount" class="font-bold text-emerald-400">0</span></div>
+                <div class="flex justify-between p-2 bg-gray-950 rounded-xl border border-gray-800"><span class="text-gray-400">حجوزات محجوزة (غير مدفوعة):</span><span id="repUnpaidCount" class="font-bold text-rose-400">0</span></div>
+                <div class="flex justify-between p-2 bg-gray-950 rounded-xl border border-gray-800"><span class="text-gray-400">الشقق الشاغرة:</span><span id="repVacantCount" class="font-bold text-gray-300">0</span></div>
+                <div class="flex justify-between p-2 bg-gray-950 rounded-xl border border-gray-800"><span class="text-gray-400">إجمالي الإيرادات المتوقعة:</span><span id="repTotalIncome" class="font-bold text-cyan-400">0 ر.س</span></div>
+            </div>
+            <div class="mt-4 pt-2 border-t border-gray-800 flex justify-end">
+                <button id="okReportsBtn" class="px-4 py-1.5 rounded-xl bg-cyan-500 text-xs font-bold text-gray-950">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manage Floors Modal -->
+    <div id="manageFloorsModal" class="fixed inset-0 bg-gray-950/80 z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md overflow-hidden p-5">
+            <div class="flex items-center justify-between border-b border-gray-800 pb-3 mb-3">
+                <h3 class="text-sm font-bold text-cyan-400 flex items-center gap-2">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <span>إدارة أدوار الفندق</span>
+                </h3>
+                <button id="closeManageFloorsBtn" class="w-7 h-7 rounded-lg bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="flex bg-gray-950 p-1 rounded-xl mb-3 border border-gray-800">
+                <button type="button" id="tabAddFloor" class="w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-500 text-gray-950">إضافة دور جديد</button>
+                <button type="button" id="tabDeleteFloor" class="w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400">حذف دور قائم</button>
+            </div>
+
+            <form id="addFloorSectionForm" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-bold text-gray-300 mb-1">رقم الدور الجديد</label>
+                    <input type="number" id="newFloorNumberInput" readonly class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-cyan-400 font-bold text-center">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-300 mb-1">عدد الشقق المطلوبة بالدور</label>
+                    <input type="number" id="newFloorAptCountInput" value="10" min="1" max="30" required class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-800">
+                    <button type="button" id="cancelAddFloorSecBtn" class="px-3.5 py-1.5 rounded-xl bg-gray-800 text-gray-300 text-xs font-bold">إلغاء</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-xl bg-cyan-500 text-gray-950 font-bold text-xs hover:bg-cyan-400">تأكيد الإضافة</button>
+                </div>
+            </form>
+
+            <form id="deleteFloorSectionForm" class="space-y-3 hidden">
+                <div>
+                    <label class="block text-xs font-bold text-gray-300 mb-1">اختر الدور المراد حذفه</label>
+                    <select id="deleteFloorSelect" class="w-full bg-gray-950 border border-gray-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+                    </select>
+                </div>
+                <p class="text-[11px] text-gray-400 bg-gray-950 border border-gray-800 p-2 rounded-xl">
+                    ⚠️ سيؤدي حذف الدور إلى حذف جميع شققه المحجوزة والشاغرة نهائياً.
+                </p>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-800">
+                    <button type="button" id="cancelDeleteFloorSecBtn" class="px-3.5 py-1.5 rounded-xl bg-gray-800 text-gray-300 text-xs font-bold">إلغاء</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-xl bg-gray-800 border border-gray-700 text-white font-bold text-xs hover:bg-gray-700">تأكيد الحذف</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 w-full flex-grow pb-24">
+        
+        <!-- Legend & Overview Stats -->
+        <section class="grid grid-cols-1 lg:grid-cols-4 gap-3 mb-4">
+            <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-xl p-3 flex flex-wrap items-center justify-around gap-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                    <span class="text-xs font-bold text-gray-300">مؤكد ومكتمل</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+                    <span class="text-xs font-bold text-gray-300">محجوزة</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-gray-600"></span>
+                    <span class="text-xs font-bold text-gray-300">شاغرة ومتاحة</span>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-xl p-3 flex items-center justify-around">
+                <div class="text-center">
+                    <p class="text-[11px] font-bold text-gray-400">إجمالي الحجوزات</p>
+                    <p id="totalDueAmount" class="text-base font-bold text-white font-mono">0 ر.س</p>
+                </div>
+                <div class="h-6 w-px bg-gray-800"></div>
+                <div class="text-center">
+                    <p class="text-[11px] font-bold text-gray-400">نسبة الحجز</p>
+                    <p id="occupancyRate" class="text-base font-bold text-cyan-400">0%</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Search Bar and Zoom Controller -->
+        <section class="bg-gray-900 border border-gray-800 rounded-xl p-3 mb-4 flex flex-col md:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-2 w-full md:w-auto flex-wrap">
+                <div class="relative w-full sm:w-64">
+                    <i class="fa-solid fa-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                    <input type="text" id="searchInput" placeholder="ابحث برقم الشقة، النزيل..." 
+                        class="w-full bg-gray-950 border border-gray-800 text-gray-100 placeholder-gray-500 text-xs rounded-xl pr-8 pl-3 py-2 focus:outline-none focus:border-cyan-500">
+                </div>
+
+                <!-- Box Size Zoom Controller -->
+                <div class="flex items-center gap-2 bg-gray-950 px-3 py-1.5 rounded-xl border border-gray-800">
+                    <span class="text-[11px] font-bold text-gray-400">الحجم:</span>
+                    <input type="range" id="boxSizeSlider" min="70" max="150" value="95" class="w-20 accent-cyan-400 cursor-pointer">
+                </div>
+            </div>
+
+            <div class="flex items-center bg-gray-950 p-1 rounded-xl border border-gray-800 w-full md:w-auto justify-center flex-wrap gap-1">
+                <button data-filter="all" class="filter-tab active text-xs font-bold px-3 py-1 rounded-lg text-gray-950 bg-cyan-400">
+                    الكل (<span id="countAll">0</span>)
+                </button>
+                <button data-filter="paid" class="filter-tab text-xs font-bold px-3 py-1 rounded-lg text-gray-400 hover:text-emerald-400">
+                    مؤكد
+                </button>
+                <button data-filter="unpaid" class="filter-tab text-xs font-bold px-3 py-1 rounded-lg text-gray-400 hover:text-rose-400">
+                    محجوزة
+                </button>
+                <button data-filter="vacant" class="filter-tab text-xs font-bold px-3 py-1 rounded-lg text-gray-400 hover:text-gray-200">
+                    شاغرة
+                </button>
+            </div>
+        </section>
+
+        <!-- Container for Tooltip Details -->
+        <div id="hoverTooltip" class="fixed hidden z-50 bg-gray-900 border border-gray-700 text-white p-2.5 rounded-xl shadow-xl text-xs pointer-events-none min-w-[160px]">
+            <div class="flex items-center justify-between gap-2 mb-1 font-bold text-cyan-400 border-b border-gray-800 pb-1">
+                <span id="tooltipTenant">اسم النزيل</span>
+                <span id="tooltipRoomSpecs" class="text-[10px] bg-gray-800 text-gray-300 px-1 py-0.5 rounded font-mono">2 غرفة</span>
+            </div>
+            <div class="text-[11px] text-gray-300 flex items-center gap-1 mb-0.5">
+                <span class="text-gray-400">المدة:</span>
+                <span id="tooltipDuration" class="font-bold text-gray-200">--</span>
+            </div>
+            <div class="text-[11px] text-gray-300 flex items-center gap-1 mb-0.5">
+                <span class="text-gray-400">الليلة:</span>
+                <span id="tooltipPrice" class="font-bold text-gray-300">--</span>
+            </div>
+            <div class="text-[11px] text-gray-300 flex items-center gap-1">
+                <span class="text-gray-400">الإجمالي:</span>
+                <span id="tooltipTotalPrice" class="font-bold text-white">--</span>
+            </div>
+        </div>
+
+        <div class="flex items-center justify-between mb-3 px-1">
+            <h2 id="currentFloorHeader" class="text-xs font-bold text-cyan-400 flex items-center gap-2">
+                <i class="fa-solid fa-building"></i>
+                <span>الدور الأول (10 شقق)</span>
+            </h2>
+        </div>
+
+        <!-- Apartment Grid -->
+        <section class="relative">
+            <div id="buildingMapGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-3">
+            </div>
+
+            <div id="emptyState" class="hidden flex-col items-center justify-center py-12 text-center border border-dashed border-gray-800 rounded-xl bg-gray-900">
+                <i class="fa-solid fa-building-circle-xmark text-gray-600 text-3xl mb-2"></i>
+                <h3 class="text-xs font-bold text-gray-300">لا توجد شقق مطابقة</h3>
+            </div>
+        </section>
+    </main>
+
+    <!-- Bottom Floors Slider Nav -->
+    <div class="fixed bottom-0 inset-x-0 bg-gray-950 border-t border-gray-800 py-2 px-3 z-40">
+        <div class="max-w-3xl mx-auto flex items-center justify-center gap-2">
+            <button id="prevFloorArrowBtn" title="الدور السابق" class="w-8 h-8 rounded-lg bg-gray-900 border border-gray-800 text-cyan-400 flex items-center justify-center text-xs active:scale-95">
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
+            <div id="floorsBarContainer" class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-1"></div>
+            <button id="nextFloorArrowBtn" title="الدور التالي" class="w-8 h-8 rounded-lg bg-gray-900 border border-gray-800 text-cyan-400 flex items-center justify-center text-xs active:scale-95">
+                <i class="fa-solid fa-chevron-left"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- JavaScript Execution Logic -->
+    <script>
+        // Global State & Core Variables
+        let apartments = JSON.parse(localStorage.getItem('hotel_apartments_data')) || [];
+        let roomBasePrices = JSON.parse(localStorage.getItem('hotel_room_prices')) || {
+            '1': 200,
+            '2': 300,
+            '3': 400,
+            '4': 500
+        };
+        let ADMIN_PASSWORD = localStorage.getItem('hotel_admin_password') || '123';
+        let currentFloorFilter = '1';
+        let currentFilter = 'all';
+        let searchQuery = '';
+        let boxMinHeight = parseInt(localStorage.getItem('hotel_box_height')) || 95;
+        let floorPageOffset = 0;
+        let isAdminLoggedIn = false;
+        let isManageModeAddNew = true;
+
+        // Initialize default 50 apartments if empty (5 floors x 10 apartments)
+        if (apartments.length === 0) {
+            for (let f = 1; f <= 5; f++) {
+                for (let a = 1; a <= 10; a++) {
+                    const aptNumber = `${f}${a < 10 ? '0' + a : a}`;
+                    const rooms = (a % 3 === 0) ? 3 : ((a % 2 === 0) ? 2 : 1);
+                    const beds = rooms + 1;
+                    apartments.push({
+                        id: aptNumber,
+                        number: aptNumber,
+                        floor: f.toString(),
+                        status: 'vacant',
+                        paymentStatus: 'vacant',
+                        tenantName: '',
+                        phone: '',
+                        moveInDate: '',
+                        stayNights: 1,
+                        rentAmount: roomBasePrices[rooms.toString()] || 300,
+                        rooms: rooms,
+                        beds: beds,
+                        cleanStatus: 'clean',
+                        view: 'إطلالة عادية',
+                        notes: ''
+                    });
+                }
+            }
+        }
+
+        // Calculate Realistic Price & Long Stay Discount
+        function calculateTotalPrice(rentPerNight, nights) {
+            const price = parseFloat(rentPerNight) || 0;
+            const count = parseInt(nights) || 1;
+            const subtotal = price * count;
+            
+            let discountPercent = 0;
+            if (count >= 30) discountPercent = 25;       
+            else if (count >= 14) discountPercent = 15;  
+            else if (count >= 7) discountPercent = 10;   
+
+            const discountAmount = (subtotal * discountPercent) / 100;
+            const total = subtotal - discountAmount;
+            return { subtotal, discountPercent, discountAmount, total };
+        }
+
+        function calculateDuration(apt) {
+            if (apt.status === 'vacant') return 'شاغرة ومتاحة';
+            const nights = parseInt(apt.stayNights) || 1;
+            if (nights === 1) return 'ليلة واحدة';
+            if (nights === 2) return 'ليلتين';
+            return `${nights} ليالي`;
+        }
+
+        function updateModalPriceCalculation() {
+            const price = parseFloat(document.getElementById('modalRentAmount')?.value) || 0;
+            const nights = parseInt(document.getElementById('modalStayNights')?.value) || 1;
+            const calc = calculateTotalPrice(price, nights);
+
+            const displayEl = document.getElementById('modalTotalPriceDisplay');
+            const badgeEl = document.getElementById('discountBadge');
+
+            if (displayEl) {
+                displayEl.querySelector('span:first-child').textContent = `${calc.total.toLocaleString()} ر.س`;
+            }
+
+            if (badgeEl) {
+                if (calc.discountPercent > 0) {
+                    badgeEl.textContent = `خصم ${calc.discountPercent}% (${calc.discountAmount.toLocaleString()} ر.س)`;
+                    badgeEl.classList.remove('hidden');
+                } else {
+                    badgeEl.classList.add('hidden');
+                }
+            }
+        }
+
+        document.getElementById('modalStayNights')?.addEventListener('input', updateModalPriceCalculation);
+        document.getElementById('modalRentAmount')?.addEventListener('input', updateModalPriceCalculation);
+
+        // Update Stats
+        function updateStats() {
+            const paid = apartments.filter(a => a.status === 'occupied' && a.paymentStatus === 'paid');
+            const unpaid = apartments.filter(a => a.status === 'occupied' && a.paymentStatus === 'unpaid');
+            const occupiedTotal = paid.length + unpaid.length;
+            const totalApts = apartments.length || 1;
+
+            const totalDue = apartments.filter(a => a.status === 'occupied').reduce((sum, a) => {
+                const calc = calculateTotalPrice(a.rentAmount || 0, a.stayNights || 1);
+                return sum + calc.total;
+            }, 0);
+
+            const rate = Math.round((occupiedTotal / totalApts) * 100);
+
+            const dueEl = document.getElementById('totalDueAmount');
+            if (dueEl) dueEl.textContent = `${totalDue.toLocaleString()} ر.س`;
+
+            const rateEl = document.getElementById('occupancyRate');
+            if (rateEl) rateEl.textContent = `${rate}%`;
+
+            const countAllEl = document.getElementById('countAll');
+            if (countAllEl) countAllEl.textContent = totalApts;
+        }
+
+        // Save Local and Cloud
+        async function saveDataToCloud() {
+            try {
+                localStorage.setItem('hotel_apartments_data', JSON.stringify(apartments));
+                localStorage.setItem('hotel_room_prices', JSON.stringify(roomBasePrices));
+                localStorage.setItem('hotel_admin_password', ADMIN_PASSWORD);
+            } catch (e) {}
+
+            if (!window.db || !window.auth?.currentUser) return;
+            try {
+                const docRef = window.firebaseDoc(window.db, 'artifacts', window.appId, 'public', 'data', 'hotelData', 'mainDoc');
+                await window.firebaseSetDoc(docRef, {
+                    apartments: apartments,
+                    roomBasePrices: roomBasePrices,
+                    adminPassword: ADMIN_PASSWORD,
+                    updatedAt: new Date().toISOString()
+                });
+            } catch (err) {
+                console.error("Cloud Save Error:", err);
+            }
+        }
+
+        window.initCloudSync = function() {
+            if (!window.db || !window.auth?.currentUser) return;
+            const docRef = window.firebaseDoc(window.db, 'artifacts', window.appId, 'public', 'data', 'hotelData', 'mainDoc');
+            window.firebaseOnSnapshot(docRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    if (data.apartments && Array.isArray(data.apartments)) {
+                        apartments = data.apartments;
+                    }
+                    if (data.roomBasePrices) {
+                        roomBasePrices = data.roomBasePrices;
+                    }
+                    if (data.adminPassword) {
+                        ADMIN_PASSWORD = data.adminPassword;
+                    }
+                    renderFloorsBar();
+                    renderBuildingMap();
+                }
+            });
+        };
+
+        // Render Floors Bar (Showing 5 floors in view window)
+        function renderFloorsBar() {
+            const uniqueFloors = Array.from(new Set(apartments.map(a => parseInt(a.floor)))).sort((a,b) => a - b);
+            if (uniqueFloors.length === 0) uniqueFloors.push(1);
+
+            if (floorPageOffset < 0) floorPageOffset = 0;
+            if (floorPageOffset > uniqueFloors.length - 5) {
+                floorPageOffset = Math.max(0, uniqueFloors.length - 5);
+            }
+
+            const visibleFloors = uniqueFloors.slice(floorPageOffset, floorPageOffset + 5);
+            let html = '';
+            
+            visibleFloors.forEach(f => {
+                const isActive = (currentFloorFilter === f.toString());
+                const btnClass = isActive 
+                    ? 'floor-btn active bg-cyan-500 text-slate-950 font-bold text-xs px-3.5 py-1.5 rounded-lg border border-cyan-400 transition-all flex items-center gap-1 whitespace-nowrap'
+                    : 'floor-btn bg-slate-900 text-slate-300 font-bold text-xs px-3.5 py-1.5 rounded-lg border border-borderMuted hover:border-slate-700 transition-all flex items-center gap-1 whitespace-nowrap';
+                
+                html += `
+                    <button data-floor="${f}" class="${btnClass}">
+                        <span>الدور ${f}</span>
+                    </button>
+                `;
+            });
+
+            const isAllActive = (currentFloorFilter === 'all');
+            const allBtnClass = isAllActive
+                ? 'floor-btn active bg-cyan-500 text-slate-950 font-bold text-xs px-3.5 py-1.5 rounded-lg border border-cyan-400 transition-all whitespace-nowrap'
+                : 'floor-btn bg-slate-900 text-slate-400 font-bold text-xs px-3.5 py-1.5 rounded-lg border border-borderMuted transition-all whitespace-nowrap';
+            
+            html += `<button data-floor="all" class="${allBtnClass}">عرض الكل</button>`;
+
+            const container = document.getElementById('floorsBarContainer');
+            if (container) {
+                container.innerHTML = html;
+
+                container.querySelectorAll('.floor-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        currentFloorFilter = btn.getAttribute('data-floor');
+                        renderFloorsBar();
+                        renderBuildingMap();
+                    });
+                });
+            }
+        }
+
+        // Floors Navigation Arrows
+        document.getElementById('prevFloorArrowBtn')?.addEventListener('click', () => {
+            if (floorPageOffset > 0) {
+                floorPageOffset -= 1;
+                renderFloorsBar();
+            }
+        });
+
+        document.getElementById('nextFloorArrowBtn')?.addEventListener('click', () => {
+            const uniqueFloors = Array.from(new Set(apartments.map(a => parseInt(a.floor)))).sort((a,b) => a - b);
+            if (floorPageOffset < uniqueFloors.length - 5) {
+                floorPageOffset += 1;
+                renderFloorsBar();
+            }
+        });
+
+        // Search & Box Size Listeners
+        document.getElementById('searchInput')?.addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            renderBuildingMap();
+        });
+
+        document.getElementById('boxSizeSlider')?.addEventListener('input', (e) => {
+            boxMinHeight = parseInt(e.target.value) || 95;
+            localStorage.setItem('hotel_box_height', boxMinHeight);
+            renderBuildingMap();
+        });
+
+        // Tooltip Functions
+        window.showTooltip = function(aptId, event) {
+            const apt = apartments.find(a => a.id === aptId.toString());
+            if (!apt) return;
+            const tooltip = document.getElementById('hoverTooltip');
+            if (!tooltip) return;
+
+            const calc = calculateTotalPrice(apt.rentAmount || 0, apt.stayNights || 1);
+            document.getElementById('tooltipTenant').textContent = apt.tenantName || 'شاغرة ومتاحة';
+            
+            let statusText = `${apt.rooms} غرفة | ${apt.beds} أسرة`;
+            if (apt.cleanStatus === 'cleaning') statusText += ' (تنظيف)';
+            if (apt.cleanStatus === 'maintenance') statusText += ' (صيانة)';
+
+            document.getElementById('tooltipRoomSpecs').textContent = statusText;
+            document.getElementById('tooltipDuration').textContent = calculateDuration(apt);
+            document.getElementById('tooltipPrice').textContent = `${apt.rentAmount} ر.س / ليلة`;
+            
+            const totalEl = document.getElementById('tooltipTotalPrice');
+            if (totalEl) {
+                totalEl.textContent = `${calc.total.toLocaleString()} ر.س ${calc.discountPercent > 0 ? `(خصم ${calc.discountPercent}%)` : ''}`;
+            }
+
+            tooltip.style.left = (event.clientX + 15) + 'px';
+            tooltip.style.top = (event.clientY + 15) + 'px';
+            tooltip.classList.remove('hidden');
+        };
+
+        window.moveTooltip = function(event) {
+            const tooltip = document.getElementById('hoverTooltip');
+            if (tooltip && !tooltip.classList.contains('hidden')) {
+                tooltip.style.left = (event.clientX + 15) + 'px';
+                tooltip.style.top = (event.clientY + 15) + 'px';
+            }
+        };
+
+        window.hideTooltip = function() {
+            const tooltip = document.getElementById('hoverTooltip');
+            if (tooltip) tooltip.classList.add('hidden');
+        };
+
+        // Open Apartment Booking Modal
+        window.openDetailsModal = function(aptId) {
+            hideTooltip();
+            const apt = apartments.find(a => a.id === aptId.toString());
+            if (!apt) return;
+
+            document.getElementById('modalAptId').value = apt.id;
+            document.getElementById('modalAptNumber').textContent = apt.number;
+            document.getElementById('modalAptSpecs').textContent = `الدور ${apt.floor} | ${apt.rooms} غرفة | ${apt.beds} أسرة`;
+            document.getElementById('modalAptStatus').value = apt.status;
+            document.getElementById('modalTenantName').value = apt.tenantName || '';
+            document.getElementById('modalTenantPhone').value = apt.phone || '';
+            document.getElementById('modalMoveInDate').value = apt.moveInDate || new Date().toISOString().split('T')[0];
+            document.getElementById('modalStayNights').value = apt.stayNights || 1;
+            document.getElementById('modalPaymentStatus').value = apt.paymentStatus === 'paid' ? 'paid' : 'unpaid';
+            document.getElementById('modalRentAmount').value = apt.rentAmount || 300;
+
+            updateModalPriceCalculation();
+
+            const modal = document.getElementById('aptDetailsModal');
+            modal?.classList.remove('hidden');
+            setTimeout(() => modal?.classList.add('opacity-100'), 10);
+        };
+
+        const closeAptModal = () => {
+            const modal = document.getElementById('aptDetailsModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        };
+
+        document.getElementById('closeAptModalBtn')?.addEventListener('click', closeAptModal);
+        document.getElementById('cancelAptModalBtn')?.addEventListener('click', closeAptModal);
+
+        document.getElementById('aptBookingForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const id = document.getElementById('modalAptId').value;
+            const apt = apartments.find(a => a.id === id);
+            if (apt) {
+                apt.status = document.getElementById('modalAptStatus').value;
+                apt.tenantName = document.getElementById('modalTenantName').value;
+                apt.phone = document.getElementById('modalTenantPhone').value;
+                apt.moveInDate = document.getElementById('modalMoveInDate').value;
+                apt.stayNights = parseInt(document.getElementById('modalStayNights').value) || 1;
+                apt.paymentStatus = (apt.status === 'occupied') ? document.getElementById('modalPaymentStatus').value : 'vacant';
+                apt.rentAmount = parseFloat(document.getElementById('modalRentAmount').value) || apt.rentAmount;
+
+                saveDataToCloud();
+                renderBuildingMap();
+            }
+            closeAptModal();
+        });
+
+        document.getElementById('clearAptBtn')?.addEventListener('click', () => {
+            const id = document.getElementById('modalAptId').value;
+            const apt = apartments.find(a => a.id === id);
+            if (apt) {
+                apt.status = 'vacant';
+                apt.paymentStatus = 'vacant';
+                apt.tenantName = '';
+                apt.phone = '';
+                apt.moveInDate = '';
+                apt.stayNights = 1;
+
+                saveDataToCloud();
+                renderBuildingMap();
+            }
+            closeAptModal();
+        });
+
+        // Admin Auth Handlers
+        document.getElementById('openAdminAuthBtn')?.addEventListener('click', () => {
+            const pwdInput = document.getElementById('adminPasswordInput');
+            if (pwdInput) pwdInput.value = '';
+            document.getElementById('adminAuthError')?.classList.add('hidden');
+
+            if (isAdminLoggedIn) {
+                const modal = document.getElementById('adminPanelModal');
+                if (modal) {
+                    modal.classList.remove('hidden');
+                    modal.style.display = 'flex';
+                }
+            } else {
+                const modal = document.getElementById('adminAuthModal');
+                if (modal) {
+                    modal.classList.remove('hidden');
+                    modal.style.display = 'flex';
+                }
+            }
+        });
+
+        document.getElementById('togglePasswordVisibilityBtn')?.addEventListener('click', () => {
+            const input = document.getElementById('adminPasswordInput');
+            const icon = document.getElementById('passwordEyeIcon');
+            if (input && icon) {
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    icon.classList.replace('fa-eye', 'fa-eye-slash');
+                } else {
+                    input.type = 'password';
+                    icon.classList.replace('fa-eye-slash', 'fa-eye');
+                }
+            }
+        });
+
+        document.getElementById('toggleNewPassVisibilityBtn')?.addEventListener('click', () => {
+            const input = document.getElementById('newAdminPasswordInput');
+            const icon = document.getElementById('newPassEyeIcon');
+            if (input && icon) {
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    icon.classList.replace('fa-eye', 'fa-eye-slash');
+                } else {
+                    input.type = 'password';
+                    icon.classList.replace('fa-eye-slash', 'fa-eye');
+                }
+            }
+        });
+
+        const closeAdminAuthModal = () => {
+            const modal = document.getElementById('adminAuthModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.style.display = 'none';
+            }
+        };
+
+        const closeAdminPanelModal = () => {
+            const modal = document.getElementById('adminPanelModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.style.display = 'none';
+            }
+        };
+
+        document.getElementById('closeAdminAuthBtn')?.addEventListener('click', closeAdminAuthModal);
+        document.getElementById('closeAdminPanelBtn')?.addEventListener('click', closeAdminPanelModal);
+
+        document.getElementById('adminLoginForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const pwd = document.getElementById('adminPasswordInput')?.value;
+            if (pwd === ADMIN_PASSWORD) {
+                isAdminLoggedIn = true;
+                closeAdminAuthModal();
+                
+                const panelModal = document.getElementById('adminPanelModal');
+                if (panelModal) {
+                    panelModal.classList.remove('hidden');
+                    panelModal.style.display = 'flex';
+                }
+            } else {
+                document.getElementById('adminAuthError')?.classList.remove('hidden');
+            }
+        });
+
+        document.getElementById('adminLogoutBtn')?.addEventListener('click', () => {
+            isAdminLoggedIn = false;
+            closeAdminPanelModal();
+        });
+
+        // Safe Modal Opener Helper
+        function openModalSafely(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.style.display = 'flex';
+            }
+        }
+
+        function closeModalSafely(modalId) {
+            const modal = document.getElementById(modalId);
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.style.display = 'none';
+            }
+        }
+
+        // Admin Sub Drawers
+        document.getElementById('adminDrawerPricesBtn')?.addEventListener('click', () => {
+            const r1 = document.getElementById('priceRoom1');
+            const r2 = document.getElementById('priceRoom2');
+            const r3 = document.getElementById('priceRoom3');
+            const r4 = document.getElementById('priceRoom4');
+            if (r1) r1.value = roomBasePrices['1'] || 200;
+            if (r2) r2.value = roomBasePrices['2'] || 300;
+            if (r3) r3.value = roomBasePrices['3'] || 400;
+            if (r4) r4.value = roomBasePrices['4'] || 500;
+
+            openModalSafely('pricesDrawerModal');
+        });
+
+        document.getElementById('closePricesDrawerBtn')?.addEventListener('click', () => closeModalSafely('pricesDrawerModal'));
+        document.getElementById('cancelPricesBtn')?.addEventListener('click', () => closeModalSafely('pricesDrawerModal'));
+
+        document.getElementById('pricesForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            roomBasePrices['1'] = parseFloat(document.getElementById('priceRoom1')?.value) || 200;
+            roomBasePrices['2'] = parseFloat(document.getElementById('priceRoom2')?.value) || 300;
+            roomBasePrices['3'] = parseFloat(document.getElementById('priceRoom3')?.value) || 400;
+            roomBasePrices['4'] = parseFloat(document.getElementById('priceRoom4')?.value) || 500;
+
+            apartments.forEach(apt => {
+                const rKey = (apt.rooms >= 4) ? '4' : (apt.rooms || 2).toString();
+                if (roomBasePrices[rKey]) apt.rentAmount = roomBasePrices[rKey];
+            });
+
+            saveDataToCloud();
+            renderBuildingMap();
+            closeModalSafely('pricesDrawerModal');
+        });
+
+        // Manage Floors Handlers
+        document.getElementById('adminManageFloorsBtn')?.addEventListener('click', () => {
+            const uniqueFloors = Array.from(new Set(apartments.map(a => parseInt(a.floor)))).sort((a,b) => a - b);
+            const nextFloor = (uniqueFloors.length > 0 ? uniqueFloors[uniqueFloors.length - 1] + 1 : 1).toString();
+            const newFloorInput = document.getElementById('newFloorNumberInput');
+            if (newFloorInput) newFloorInput.value = nextFloor;
+
+            const deleteSelect = document.getElementById('deleteFloorSelect');
+            if (deleteSelect) {
+                deleteSelect.innerHTML = uniqueFloors.map(f => `<option value="${f}">الدور ${f} (${apartments.filter(a => a.floor == f).length} شقة)</option>`).join('');
+            }
+
+            openModalSafely('manageFloorsModal');
+        });
+
+        document.getElementById('tabAddFloor')?.addEventListener('click', () => {
+            const btnAdd = document.getElementById('tabAddFloor');
+            const btnDel = document.getElementById('tabDeleteFloor');
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-500 text-gray-950 transition-all";
+            if (btnDel) btnDel.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('addFloorSectionForm')?.classList.remove('hidden');
+            document.getElementById('deleteFloorSectionForm')?.classList.add('hidden');
+        });
+
+        document.getElementById('tabDeleteFloor')?.addEventListener('click', () => {
+            const btnAdd = document.getElementById('tabAddFloor');
+            const btnDel = document.getElementById('tabDeleteFloor');
+            if (btnDel) btnDel.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white transition-all";
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('deleteFloorSectionForm')?.classList.remove('hidden');
+            document.getElementById('addFloorSectionForm')?.classList.add('hidden');
+        });
+
+        document.getElementById('closeManageFloorsBtn')?.addEventListener('click', () => closeModalSafely('manageFloorsModal'));
+        document.getElementById('cancelAddFloorSecBtn')?.addEventListener('click', () => closeModalSafely('manageFloorsModal'));
+        document.getElementById('cancelDeleteFloorSecBtn')?.addEventListener('click', () => closeModalSafely('manageFloorsModal'));
+
+        document.getElementById('addFloorSectionForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const newFloor = document.getElementById('newFloorNumberInput')?.value || "1";
+            const count = parseInt(document.getElementById('newFloorAptCountInput')?.value) || 10;
+
+            for (let aptNum = 1; aptNum <= count; aptNum++) {
+                const aptNumber = `${newFloor}${aptNum < 10 ? '0' + aptNum : aptNum}`;
+                const aptRooms = (aptNum % 3 === 0) ? 3 : ((aptNum % 2 === 0) ? 2 : 1);
+                apartments.push({
+                    id: aptNumber,
+                    number: aptNumber,
+                    floor: newFloor,
+                    status: 'vacant',
+                    paymentStatus: 'vacant',
+                    tenantName: '',
+                    phone: '',
+                    moveInDate: '',
+                    rentAmount: roomBasePrices[aptRooms.toString()] || 300,
+                    rooms: aptRooms,
+                    beds: aptRooms + 1,
+                    cleanStatus: 'clean',
+                    view: 'إطلالة عادية',
+                    notes: ''
+                });
+            }
+
+            saveDataToCloud();
+            renderFloorsBar();
+            renderBuildingMap();
+            closeModalSafely('manageFloorsModal');
+        });
+
+        document.getElementById('deleteFloorSectionForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const floorToDelete = document.getElementById('deleteFloorSelect')?.value;
+            if (!floorToDelete) return;
+
+            apartments = apartments.filter(a => a.floor.toString() !== floorToDelete.toString());
+
+            if (currentFloorFilter === floorToDelete) {
+                currentFloorFilter = '1';
+            }
+
+            saveDataToCloud();
+            renderFloorsBar();
+            renderBuildingMap();
+            closeModalSafely('manageFloorsModal');
+        });
+
+        // Manage Deep Apartment Handlers
+        document.getElementById('adminAddApartmentBtn')?.addEventListener('click', () => {
+            isManageModeAddNew = true;
+            const btnAdd = document.getElementById('tabModeAddNew');
+            const btnEdit = document.getElementById('tabModeEditExist');
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950 transition-all";
+            if (btnEdit) btnEdit.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('selectExistingAptContainer')?.classList.add('hidden');
+            const submitBtn = document.getElementById('submitManageAptBtn');
+            if (submitBtn) submitBtn.textContent = "إضافة الشقة";
+
+            populateManageAptFloorDropdown();
+            const aptNumInput = document.getElementById('manageAptNumber');
+            if (aptNumInput) aptNumInput.value = '';
+            
+            const roomsInput = document.getElementById('manageAptRooms');
+            if (roomsInput) roomsInput.value = 2;
+            
+            const bedsInput = document.getElementById('manageAptBeds');
+            if (bedsInput) bedsInput.value = 3;
+            
+            const priceInput = document.getElementById('manageAptPrice');
+            if (priceInput) priceInput.value = roomBasePrices['2'] || 300;
+
+            openModalSafely('manageSingleAptModal');
+        });
+
+        document.getElementById('tabModeAddNew')?.addEventListener('click', () => {
+            isManageModeAddNew = true;
+            const btnAdd = document.getElementById('tabModeAddNew');
+            const btnEdit = document.getElementById('tabModeEditExist');
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950 transition-all";
+            if (btnEdit) btnEdit.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('selectExistingAptContainer')?.classList.add('hidden');
+            const submitBtn = document.getElementById('submitManageAptBtn');
+            if (submitBtn) submitBtn.textContent = "إضافة الشقة";
+            
+            const aptNumInput = document.getElementById('manageAptNumber');
+            if (aptNumInput) aptNumInput.value = '';
+        });
+
+        document.getElementById('tabModeEditExist')?.addEventListener('click', () => {
+            isManageModeAddNew = false;
+            const btnAdd = document.getElementById('tabModeAddNew');
+            const btnEdit = document.getElementById('tabModeEditExist');
+            if (btnEdit) btnEdit.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950 transition-all";
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('selectExistingAptContainer')?.classList.remove('hidden');
+            const submitBtn = document.getElementById('submitManageAptBtn');
+            if (submitBtn) submitBtn.textContent = "حفظ التعديلات";
+            
+            populateExistingAptDropdown();
+            fillFormFromSelectedApt();
+        });
+
+        document.getElementById('manageSelectAptId')?.addEventListener('change', fillFormFromSelectedApt);
+        document.getElementById('closeManageAptBtn')?.addEventListener('click', () => closeModalSafely('manageSingleAptModal'));
+        document.getElementById('cancelManageAptBtn')?.addEventListener('click', () => closeModalSafely('manageSingleAptModal'));
+
+        document.getElementById('manageSingleAptForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const num = document.getElementById('manageAptNumber')?.value.trim();
+            const floor = document.getElementById('manageAptFloor')?.value.toString();
+            const rooms = parseInt(document.getElementById('manageAptRooms')?.value) || 2;
+            const beds = parseInt(document.getElementById('manageAptBeds')?.value) || 3;
+            const price = parseFloat(document.getElementById('manageAptPrice')?.value) || 300;
+            const cleanStatus = document.getElementById('manageAptCleanStatus')?.value || 'clean';
+
+            if (isManageModeAddNew) {
+                const existing = apartments.find(a => a.number === num);
+                if (existing) {
+                    alert('رقم الشقة موجود بالفعل!');
+                    return;
+                }
+
+                apartments.push({
+                    id: num,
+                    number: num,
+                    floor: floor,
+                    status: 'vacant',
+                    paymentStatus: 'vacant',
+                    tenantName: '',
+                    phone: '',
+                    moveInDate: '',
+                    rentAmount: price,
+                    rooms: rooms,
+                    beds: beds,
+                    cleanStatus: cleanStatus
+                });
+            } else {
+                const selectedId = document.getElementById('manageSelectAptId')?.value;
+                const apt = apartments.find(a => a.id === selectedId);
+                if (apt) {
+                    apt.number = num;
+                    apt.floor = floor;
+                    apt.rooms = rooms;
+                    apt.beds = beds;
+                    apt.rentAmount = price;
+                    apt.cleanStatus = cleanStatus;
+                }
+            }
+
+            saveDataToCloud();
+            renderFloorsBar();
+            renderBuildingMap();
+            closeModalSafely('manageSingleAptModal');
+        });
+
+        // Change Admin Password Handlers
+        document.getElementById('adminChangePassBtn')?.addEventListener('click', () => {
+            openModalSafely('changePassModal');
+        });
+
+        document.getElementById('closeChangePassBtn')?.addEventListener('click', () => closeModalSafely('changePassModal'));
+
+        document.getElementById('changePassForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const newPwd = document.getElementById('newAdminPasswordInput')?.value;
+            if (newPwd) {
+                ADMIN_PASSWORD = newPwd;
+                saveDataToCloud();
+            }
+            closeModalSafely('changePassModal');
+        });
+
+        // Reports Handlers
+        document.getElementById('adminReportsBtn')?.addEventListener('click', () => {
+            const total = apartments.length;
+            const paid = apartments.filter(a => a.status === 'occupied' && a.paymentStatus === 'paid');
+            const unpaid = apartments.filter(a => a.status === 'occupied' && a.paymentStatus === 'unpaid');
+            const vacant = apartments.filter(a => a.status === 'vacant');
+            const income = apartments.filter(a => a.status === 'occupied').reduce((sum, a) => {
+                const calc = calculateTotalPrice(a.rentAmount || 0, a.stayNights || 1);
+                return sum + calc.total;
+            }, 0);
+
+            if (document.getElementById('repTotalApts')) document.getElementById('repTotalApts').textContent = total;
+            if (document.getElementById('repPaidCount')) document.getElementById('repPaidCount').textContent = paid.length;
+            if (document.getElementById('repUnpaidCount')) document.getElementById('repUnpaidCount').textContent = unpaid.length;
+            if (document.getElementById('repVacantCount')) document.getElementById('repVacantCount').textContent = vacant.length;
+            if (document.getElementById('repTotalIncome')) document.getElementById('repTotalIncome').textContent = `${income.toLocaleString()} ر.س`;
+
+            openModalSafely('reportsModal');
+        });
+
+        document.getElementById('closeReportsBtn')?.addEventListener('click', () => closeModalSafely('reportsModal'));
+        document.getElementById('okReportsBtn')?.addEventListener('click', () => closeModalSafely('reportsModal'));
+
+        // Reset All Apartments Handlers
+        document.getElementById('adminResetAllBtn')?.addEventListener('click', () => {
+            apartments.forEach(apt => {
+                apt.status = 'vacant';
+                apt.paymentStatus = 'vacant';
+                apt.tenantName = '';
+                apt.phone = '';
+                apt.moveInDate = '';
+                apt.stayNights = 1;
+            });
+            saveDataToCloud();
+            renderBuildingMap();
+            closeModalSafely('adminPanelModal');
+        });
+
+        document.getElementById('togglePasswordVisibilityBtn')?.addEventListener('click', () => {
+            const input = document.getElementById('adminPasswordInput');
+            const icon = document.getElementById('passwordEyeIcon');
+            if (input && icon) {
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    icon.classList.replace('fa-eye', 'fa-eye-slash');
+                } else {
+                    input.type = 'password';
+                    icon.classList.replace('fa-eye-slash', 'fa-eye');
+                }
+            }
+        });
+
+        document.getElementById('toggleNewPassVisibilityBtn')?.addEventListener('click', () => {
+            const input = document.getElementById('newAdminPasswordInput');
+            const icon = document.getElementById('newPassEyeIcon');
+            if (input && icon) {
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    icon.classList.replace('fa-eye', 'fa-eye-slash');
+                } else {
+                    input.type = 'password';
+                    icon.classList.replace('fa-eye-slash', 'fa-eye');
+                }
+            }
+        });
+
+        document.getElementById('closeAdminAuthBtn')?.addEventListener('click', () => {
+            const modal = document.getElementById('adminAuthModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        document.getElementById('closeAdminPanelBtn')?.addEventListener('click', () => {
+            const modal = document.getElementById('adminPanelModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        document.getElementById('adminLoginForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const pwd = document.getElementById('adminPasswordInput')?.value;
+            if (pwd === ADMIN_PASSWORD) {
+                isAdminLoggedIn = true;
+                const authModal = document.getElementById('adminAuthModal');
+                authModal?.classList.remove('opacity-100');
+                setTimeout(() => authModal?.classList.add('hidden'), 300);
+                
+                const panelModal = document.getElementById('adminPanelModal');
+                panelModal?.classList.remove('hidden');
+                setTimeout(() => panelModal?.classList.add('opacity-100'), 10);
+            } else {
+                document.getElementById('adminAuthError')?.classList.remove('hidden');
+            }
+        });
+
+        document.getElementById('adminLogoutBtn')?.addEventListener('click', () => {
+            isAdminLoggedIn = false;
+            const modal = document.getElementById('adminPanelModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        // Admin Sub Drawers
+        document.getElementById('adminDrawerPricesBtn')?.addEventListener('click', () => {
+            const r1 = document.getElementById('priceRoom1');
+            const r2 = document.getElementById('priceRoom2');
+            const r3 = document.getElementById('priceRoom3');
+            const r4 = document.getElementById('priceRoom4');
+            if (r1) r1.value = roomBasePrices['1'] || 200;
+            if (r2) r2.value = roomBasePrices['2'] || 300;
+            if (r3) r3.value = roomBasePrices['3'] || 400;
+            if (r4) r4.value = roomBasePrices['4'] || 500;
+
+            const modal = document.getElementById('pricesDrawerModal');
+            modal?.classList.remove('hidden');
+            setTimeout(() => modal?.classList.add('opacity-100'), 10);
+        });
+
+        document.getElementById('closePricesDrawerBtn')?.addEventListener('click', () => {
+            const modal = document.getElementById('pricesDrawerModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        document.getElementById('cancelPricesBtn')?.addEventListener('click', () => {
+            const modal = document.getElementById('pricesDrawerModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        document.getElementById('pricesForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            roomBasePrices['1'] = parseFloat(document.getElementById('priceRoom1').value) || 200;
+            roomBasePrices['2'] = parseFloat(document.getElementById('priceRoom2').value) || 300;
+            roomBasePrices['3'] = parseFloat(document.getElementById('priceRoom3').value) || 400;
+            roomBasePrices['4'] = parseFloat(document.getElementById('priceRoom4').value) || 500;
+
+            apartments.forEach(apt => {
+                const rKey = (apt.rooms >= 4) ? '4' : (apt.rooms || 2).toString();
+                if (roomBasePrices[rKey]) apt.rentAmount = roomBasePrices[rKey];
+            });
+
+            saveDataToCloud();
+            renderBuildingMap();
+
+            const modal = document.getElementById('pricesDrawerModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        // Manage Floors Handlers
+        document.getElementById('adminManageFloorsBtn')?.addEventListener('click', () => {
+            const uniqueFloors = Array.from(new Set(apartments.map(a => parseInt(a.floor)))).sort((a,b) => a - b);
+            const nextFloor = (uniqueFloors.length > 0 ? uniqueFloors[uniqueFloors.length - 1] + 1 : 1).toString();
+            const newFloorInput = document.getElementById('newFloorNumberInput');
+            if (newFloorInput) newFloorInput.value = nextFloor;
+
+            const deleteSelect = document.getElementById('deleteFloorSelect');
+            if (deleteSelect) {
+                deleteSelect.innerHTML = uniqueFloors.map(f => `<option value="${f}">الدور ${f} (${apartments.filter(a => a.floor == f).length} شقة)</option>`).join('');
+            }
+
+            const modal = document.getElementById('manageFloorsModal');
+            modal?.classList.remove('hidden');
+            setTimeout(() => modal?.classList.add('opacity-100'), 10);
+        });
+
+        document.getElementById('tabAddFloor')?.addEventListener('click', () => {
+            const btnAdd = document.getElementById('tabAddFloor');
+            const btnDel = document.getElementById('tabDeleteFloor');
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-500 text-gray-950 transition-all";
+            if (btnDel) btnDel.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('addFloorSectionForm')?.classList.remove('hidden');
+            document.getElementById('deleteFloorSectionForm')?.classList.add('hidden');
+        });
+
+        document.getElementById('tabDeleteFloor')?.addEventListener('click', () => {
+            const btnAdd = document.getElementById('tabAddFloor');
+            const btnDel = document.getElementById('tabDeleteFloor');
+            if (btnDel) btnDel.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-rose-600 text-white transition-all";
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('deleteFloorSectionForm')?.classList.remove('hidden');
+            document.getElementById('addFloorSectionForm')?.classList.add('hidden');
+        });
+
+        const closeManageFloorsModal = () => {
+            const modal = document.getElementById('manageFloorsModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        };
+
+        document.getElementById('closeManageFloorsBtn')?.addEventListener('click', closeManageFloorsModal);
+        document.getElementById('cancelAddFloorSecBtn')?.addEventListener('click', closeManageFloorsModal);
+        document.getElementById('cancelDeleteFloorSecBtn')?.addEventListener('click', closeManageFloorsModal);
+
+        document.getElementById('addFloorSectionForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const newFloor = document.getElementById('newFloorNumberInput')?.value || "1";
+            const count = parseInt(document.getElementById('newFloorAptCountInput')?.value) || 10;
+
+            for (let aptNum = 1; aptNum <= count; aptNum++) {
+                const aptNumber = `${newFloor}${aptNum < 10 ? '0' + aptNum : aptNum}`;
+                const aptRooms = (aptNum % 3 === 0) ? 3 : ((aptNum % 2 === 0) ? 2 : 1);
+                apartments.push({
+                    id: aptNumber,
+                    number: aptNumber,
+                    floor: newFloor,
+                    status: 'vacant',
+                    paymentStatus: 'vacant',
+                    tenantName: '',
+                    phone: '',
+                    moveInDate: '',
+                    rentAmount: roomBasePrices[aptRooms.toString()] || 300,
+                    rooms: aptRooms,
+                    beds: aptRooms + 1,
+                    cleanStatus: 'clean',
+                    view: 'إطلالة عادية',
+                    notes: ''
+                });
+            }
+
+            saveDataToCloud();
+            renderFloorsBar();
+            renderBuildingMap();
+            closeManageFloorsModal();
+        });
+
+        document.getElementById('deleteFloorSectionForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const floorToDelete = document.getElementById('deleteFloorSelect')?.value;
+            if (!floorToDelete) return;
+
+            apartments = apartments.filter(a => a.floor.toString() !== floorToDelete.toString());
+
+            if (currentFloorFilter === floorToDelete) {
+                currentFloorFilter = '1';
+            }
+
+            saveDataToCloud();
+            renderFloorsBar();
+            renderBuildingMap();
+            closeManageFloorsModal();
+        });
+
+        // Manage Deep Apartment Handlers
+        function populateManageAptFloorDropdown() {
+            const floorSelect = document.getElementById('manageAptFloor');
+            if (!floorSelect) return;
+            const uniqueFloors = Array.from(new Set(apartments.map(a => parseInt(a.floor)))).sort((a,b) => a - b);
+            if (uniqueFloors.length === 0) uniqueFloors.push(1);
+            floorSelect.innerHTML = uniqueFloors.map(f => `<option value="${f}">الدور ${f}</option>`).join('');
+        }
+
+        function populateExistingAptDropdown() {
+            const aptSelect = document.getElementById('manageSelectAptId');
+            if (!aptSelect) return;
+            aptSelect.innerHTML = apartments.map(a => 
+                `<option value="${a.id}">شقة #${a.number} - الدور ${a.floor} (${a.rooms}غ/${a.beds}س)</option>`
+            ).join('');
+        }
+
+        function fillFormFromSelectedApt() {
+            const selectedId = document.getElementById('manageSelectAptId')?.value;
+            const apt = apartments.find(a => a.id === selectedId);
+            if (apt) {
+                if (document.getElementById('manageAptNumber')) document.getElementById('manageAptNumber').value = apt.number;
+                if (document.getElementById('manageAptFloor')) document.getElementById('manageAptFloor').value = apt.floor;
+                if (document.getElementById('manageAptRooms')) document.getElementById('manageAptRooms').value = apt.rooms;
+                if (document.getElementById('manageAptBeds')) document.getElementById('manageAptBeds').value = apt.beds;
+                if (document.getElementById('manageAptPrice')) document.getElementById('manageAptPrice').value = apt.rentAmount;
+                if (document.getElementById('manageAptCleanStatus')) document.getElementById('manageAptCleanStatus').value = apt.cleanStatus || 'clean';
+                if (document.getElementById('manageAptView')) document.getElementById('manageAptView').value = apt.view || '';
+                if (document.getElementById('manageAptNotes')) document.getElementById('manageAptNotes').value = apt.notes || '';
+            }
+        }
+
+        document.getElementById('adminAddApartmentBtn')?.addEventListener('click', () => {
+            isManageModeAddNew = true;
+            const btnAdd = document.getElementById('tabModeAddNew');
+            const btnEdit = document.getElementById('tabModeEditExist');
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950 transition-all";
+            if (btnEdit) btnEdit.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('selectExistingAptContainer')?.classList.add('hidden');
+            const submitBtn = document.getElementById('submitManageAptBtn');
+            if (submitBtn) submitBtn.textContent = "إضافة الشقة";
+
+            populateManageAptFloorDropdown();
+            const aptNumInput = document.getElementById('manageAptNumber');
+            if (aptNumInput) aptNumInput.value = '';
+            
+            const roomsInput = document.getElementById('manageAptRooms');
+            if (roomsInput) roomsInput.value = 2;
+            
+            const bedsInput = document.getElementById('manageAptBeds');
+            if (bedsInput) bedsInput.value = 3;
+            
+            const priceInput = document.getElementById('manageAptPrice');
+            if (priceInput) priceInput.value = roomBasePrices['2'] || 300;
+
+            const modal = document.getElementById('manageSingleAptModal');
+            modal?.classList.remove('hidden');
+            setTimeout(() => modal?.classList.add('opacity-100'), 10);
+        });
+
+        document.getElementById('tabModeAddNew')?.addEventListener('click', () => {
+            isManageModeAddNew = true;
+            const btnAdd = document.getElementById('tabModeAddNew');
+            const btnEdit = document.getElementById('tabModeEditExist');
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950 transition-all";
+            if (btnEdit) btnEdit.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('selectExistingAptContainer')?.classList.add('hidden');
+            const submitBtn = document.getElementById('submitManageAptBtn');
+            if (submitBtn) submitBtn.textContent = "إضافة الشقة";
+            
+            const aptNumInput = document.getElementById('manageAptNumber');
+            if (aptNumInput) aptNumInput.value = '';
+        });
+
+        document.getElementById('tabModeEditExist')?.addEventListener('click', () => {
+            isManageModeAddNew = false;
+            const btnAdd = document.getElementById('tabModeAddNew');
+            const btnEdit = document.getElementById('tabModeEditExist');
+            if (btnEdit) btnEdit.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg bg-cyan-400 text-gray-950 transition-all";
+            if (btnAdd) btnAdd.className = "w-1/2 py-1.5 text-xs font-bold rounded-lg text-gray-400 transition-all";
+            
+            document.getElementById('selectExistingAptContainer')?.classList.remove('hidden');
+            const submitBtn = document.getElementById('submitManageAptBtn');
+            if (submitBtn) submitBtn.textContent = "حفظ التعديلات";
+            
+            populateExistingAptDropdown();
+            fillFormFromSelectedApt();
+        });
+
+        document.getElementById('manageSelectAptId')?.addEventListener('change', fillFormFromSelectedApt);
+
+        const closeManageModal = () => {
+            const modal = document.getElementById('manageSingleAptModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        };
+
+        document.getElementById('closeManageAptBtn')?.addEventListener('click', closeManageModal);
+        document.getElementById('cancelManageAptBtn')?.addEventListener('click', closeManageModal);
+
+        document.getElementById('manageSingleAptForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const num = document.getElementById('manageAptNumber')?.value.trim();
+            const floor = document.getElementById('manageAptFloor')?.value.toString();
+            const rooms = parseInt(document.getElementById('manageAptRooms')?.value) || 2;
+            const beds = parseInt(document.getElementById('manageAptBeds')?.value) || 3;
+            const price = parseFloat(document.getElementById('manageAptPrice')?.value) || 300;
+            const cleanStatus = document.getElementById('manageAptCleanStatus')?.value || 'clean';
+            const view = document.getElementById('manageAptView')?.value || '';
+            const notes = document.getElementById('manageAptNotes')?.value || '';
+
+            if (isManageModeAddNew) {
+                const existing = apartments.find(a => a.number === num);
+                if (existing) {
+                    alert('رقم الشقة موجود بالفعل!');
+                    return;
+                }
+
+                apartments.push({
+                    id: num,
+                    number: num,
+                    floor: floor,
+                    status: 'vacant',
+                    paymentStatus: 'vacant',
+                    tenantName: '',
+                    phone: '',
+                    moveInDate: '',
+                    rentAmount: price,
+                    rooms: rooms,
+                    beds: beds,
+                    cleanStatus: cleanStatus,
+                    view: view,
+                    notes: notes
+                });
+            } else {
+                const selectedId = document.getElementById('manageSelectAptId')?.value;
+                const apt = apartments.find(a => a.id === selectedId);
+                if (apt) {
+                    apt.number = num;
+                    apt.floor = floor;
+                    apt.rooms = rooms;
+                    apt.beds = beds;
+                    apt.rentAmount = price;
+                    apt.cleanStatus = cleanStatus;
+                    apt.view = view;
+                    apt.notes = notes;
+                }
+            }
+
+            saveDataToCloud();
+            renderFloorsBar();
+            renderBuildingMap();
+            closeManageModal();
+        });
+
+        // Change Admin Password Handlers
+        document.getElementById('adminChangePassBtn')?.addEventListener('click', () => {
+            const modal = document.getElementById('changePassModal');
+            modal?.classList.remove('hidden');
+            setTimeout(() => modal?.classList.add('opacity-100'), 10);
+        });
+
+        document.getElementById('closeChangePassBtn')?.addEventListener('click', () => {
+            const modal = document.getElementById('changePassModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        document.getElementById('changePassForm')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const newPwd = document.getElementById('newAdminPasswordInput')?.value;
+            if (newPwd) {
+                ADMIN_PASSWORD = newPwd;
+                saveDataToCloud();
+            }
+            const modal = document.getElementById('changePassModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        // Reports Handlers
+        document.getElementById('adminReportsBtn')?.addEventListener('click', () => {
+            const total = apartments.length;
+            const paid = apartments.filter(a => a.status === 'occupied' && a.paymentStatus === 'paid');
+            const unpaid = apartments.filter(a => a.status === 'occupied' && a.paymentStatus === 'unpaid');
+            const vacant = apartments.filter(a => a.status === 'vacant');
+            const income = apartments.filter(a => a.status === 'occupied').reduce((sum, a) => {
+                const calc = calculateTotalPrice(a.rentAmount || 0, a.stayNights || 1);
+                return sum + calc.total;
+            }, 0);
+
+            if (document.getElementById('repTotalApts')) document.getElementById('repTotalApts').textContent = total;
+            if (document.getElementById('repPaidCount')) document.getElementById('repPaidCount').textContent = paid.length;
+            if (document.getElementById('repUnpaidCount')) document.getElementById('repUnpaidCount').textContent = unpaid.length;
+            if (document.getElementById('repVacantCount')) document.getElementById('repVacantCount').textContent = vacant.length;
+            if (document.getElementById('repTotalIncome')) document.getElementById('repTotalIncome').textContent = `${income.toLocaleString()} ر.س`;
+
+            const modal = document.getElementById('reportsModal');
+            modal?.classList.remove('hidden');
+            setTimeout(() => modal?.classList.add('opacity-100'), 10);
+        });
+
+        const closeRep = () => {
+            const modal = document.getElementById('reportsModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        };
+        document.getElementById('closeReportsBtn')?.addEventListener('click', closeRep);
+        document.getElementById('okReportsBtn')?.addEventListener('click', closeRep);
+
+        // Reset All Apartments Handlers
+        document.getElementById('adminResetAllBtn')?.addEventListener('click', () => {
+            apartments.forEach(apt => {
+                apt.status = 'vacant';
+                apt.paymentStatus = 'vacant';
+                apt.tenantName = '';
+                apt.phone = '';
+                apt.moveInDate = '';
+                apt.stayNights = 1;
+            });
+            saveDataToCloud();
+            renderBuildingMap();
+            const modal = document.getElementById('adminPanelModal');
+            modal?.classList.remove('opacity-100');
+            setTimeout(() => modal?.classList.add('hidden'), 300);
+        });
+
+        // Filter Tabs Handlers
+        document.querySelectorAll('.filter-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.filter-tab').forEach(t => {
+                    t.classList.remove('bg-cyan-400', 'text-gray-950', 'font-bold');
+                    t.classList.add('text-gray-400');
+                });
+                tab.classList.add('bg-cyan-400', 'text-gray-950', 'font-bold');
+                tab.classList.remove('text-gray-400');
+                
+                currentFilter = tab.getAttribute('data-filter');
+                renderBuildingMap();
+            });
+        });
+
+        // Main Render Function for Apartments Grid
+        function renderBuildingMap() {
+            const grid = document.getElementById('buildingMapGrid');
+            const emptyState = document.getElementById('emptyState');
+            const currentFloorHeader = document.getElementById('currentFloorHeader');
+
+            if (!grid) return;
+
+            let filteredApts = apartments.filter(apt => {
+                if (currentFloorFilter !== 'all' && apt.floor.toString() !== currentFloorFilter.toString()) {
+                    return false;
+                }
+
+                if (currentFilter === 'paid' && (apt.status !== 'occupied' || apt.paymentStatus !== 'paid')) return false;
+                if (currentFilter === 'unpaid' && (apt.status !== 'occupied' || apt.paymentStatus !== 'unpaid')) return false;
+                if (currentFilter === 'vacant' && apt.status !== 'vacant') return false;
+
+                const q = searchQuery.toLowerCase().trim();
+                if (q) {
+                    const roomsMatch = q.match(/^(\d+)\s*(غ|غرف|غرفة|r|rooms?)$/i);
+                    const bedsMatch = q.match(/^(\d+)\s*(س|أسرة|سرير|s|b|beds?)$/i);
+                    const floorMatch = q.match(/^(د|دور|طابق|f|floor)\s*(\d+)$/i);
+
+                    if (roomsMatch) return apt.rooms === parseInt(roomsMatch[1]);
+                    if (bedsMatch) return apt.beds === parseInt(bedsMatch[1]);
+                    if (floorMatch) return apt.floor.toString() === floorMatch[2];
+
+                    return apt.number.toLowerCase().includes(q) || 
+                           (apt.tenantName && apt.tenantName.toLowerCase().includes(q));
+                }
+
+                return true;
+            });
+
+            if (currentFloorHeader) {
+                if (currentFloorFilter === 'all') {
+                    currentFloorHeader.innerHTML = `<i class="fa-solid fa-building"></i> <span>جميع شقق الفندق (${filteredApts.length} شقة)</span>`;
+                } else {
+                    currentFloorHeader.innerHTML = `<i class="fa-solid fa-building"></i> <span>الدور ${currentFloorFilter} (${filteredApts.length} شقة)</span>`;
+                }
+            }
+
+            if (filteredApts.length === 0) {
+                grid.innerHTML = '';
+                if (emptyState) emptyState.classList.remove('hidden');
+                updateStats();
+                return;
+            } else {
+                if (emptyState) emptyState.classList.add('hidden');
+            }
+
+            let html = '';
+            filteredApts.forEach(apt => {
+                let boxClass = 'box-vacant';
+                let statusDot = '<span class="w-2 h-2 rounded-full bg-slate-500 inline-block"></span>';
+                
+                if (apt.status === 'occupied') {
+                    if (apt.paymentStatus === 'paid') {
+                        boxClass = 'box-paid';
+                        statusDot = '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>';
+                    } else {
+                        boxClass = 'box-unpaid';
+                        statusDot = '<span class="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>';
+                    }
+                }
+
+                const fontSizeClass = boxMinHeight < 80 ? 'text-sm' : (boxMinHeight > 120 ? 'text-xl' : 'text-base');
+
+                html += `
+                    <div onclick="window.openDetailsModal('${apt.id}')" 
+                         onmouseenter="window.showTooltip('${apt.id}', event)" 
+                         onmousemove="window.moveTooltip(event)" 
+                         onmouseleave="window.hideTooltip()"
+                         style="min-height: ${boxMinHeight}px;"
+                         class="${boxClass} rounded-xl p-2 cursor-pointer transition-all duration-150 relative flex flex-col justify-center items-center text-center select-none shadow-sm">
+                        
+                        <div class="absolute top-2 right-2">
+                            ${statusDot}
+                        </div>
+
+                        <span class="${fontSizeClass} font-bold text-white font-mono tracking-wide">#${apt.number}</span>
+                        <span class="text-[11px] font-medium text-slate-400 mt-0.5">د ${apt.floor}</span>
+                    </div>
+                `;
+            });
+
+            grid.innerHTML = html;
+            updateStats();
+        }
+
+        // Initialize App
+        window.addEventListener('load', () => {
+            renderFloorsBar();
+            renderBuildingMap();
+        });
+    </script>
+</body>
+</html>
